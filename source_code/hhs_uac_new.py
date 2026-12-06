@@ -17,8 +17,10 @@ import streamlit as st
 st.set_page_config(page_title="HHS UAC Analytics", layout="wide")
 st.title("HHS Unaccompanied Alien Children (UAC) Analytics")
 
-FILENAME = "HHS_Unaccompanied_Alien_Children_Program (1).csv"
-ALT_FILENAME = "HHS_Unaccompanied_Alien_Children_Program.csv"
+# Dataset location: C:\\Users\\<your-user>\\Documents\\HHS_UAC_PROJECT_NEW\\data_set
+DATA_DIR = Path.home() / "Documents" / "HHS_UAC_PROJECT_NEW" / "data_set"
+FILENAME = "HHS_Unaccompanied_Alien_Children_Program.csv"
+DATA_PATH = DATA_DIR / FILENAME
 
 NUMERIC_COLS = [
     "Children apprehended and placed in CBP custody*",
@@ -29,36 +31,23 @@ NUMERIC_COLS = [
 ]
 
 
-def find_local_csv() -> Path | None:
-    search_dirs = [
-        Path(__file__).resolve().parent,
-        Path.cwd(),
-        Path.home() / "Downloads",
-    ]
-    for folder in search_dirs:
-        if not folder.exists():
-            continue
-        for name in (FILENAME, ALT_FILENAME):
-            candidate = folder / name
-            if candidate.exists():
-                return candidate
-    return None
-
-
 @st.cache_data
 def load_and_prepare(source) -> pd.DataFrame:
     df = pd.read_csv(source).dropna(how="all").copy()
 
-    date_col = next((c for c in df.columns if str(c).strip().lower() == "date"), None)
+    date_col = next((c for c in df.columns if str(
+        c).strip().lower() == "date"), None)
     if date_col is None:
-        raise KeyError(f"No 'Date' column found. Available columns: {df.columns.tolist()}")
+        raise KeyError(
+            f"No 'Date' column found. Available columns: {df.columns.tolist()}")
 
     df["Date"] = pd.to_datetime(df[date_col], errors="coerce")
     df = df.dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
 
     for col in NUMERIC_COLS:
         if col in df.columns:
-            cleaned = df[col].astype(str).str.replace(",", "", regex=False).str.strip()
+            cleaned = df[col].astype(str).str.replace(
+                ",", "", regex=False).str.strip()
             df[col] = pd.to_numeric(cleaned, errors="coerce")
 
     apprehended = df["Children apprehended and placed in CBP custody*"]
@@ -75,13 +64,18 @@ def load_and_prepare(source) -> pd.DataFrame:
     df["CBP_Backlog_Change"] = apprehended - transferred
     df["HHS_Shelter_Accumulation"] = transferred - discharged
 
-    df["transfer_efficiency"] = np.where(in_cbp > 0, transferred / in_cbp, np.nan)
-    df["discharge_effectiveness"] = np.where(in_hhs > 0, discharged / in_hhs, np.nan)
-    df["pipeline_throughput_ratio"] = np.where(apprehended > 0, discharged / apprehended, np.nan)
-    df["est_cbp_days"] = np.where(transferred > 0, in_cbp / transferred, np.nan)
+    df["transfer_efficiency"] = np.where(
+        in_cbp > 0, transferred / in_cbp, np.nan)
+    df["discharge_effectiveness"] = np.where(
+        in_hhs > 0, discharged / in_hhs, np.nan)
+    df["pipeline_throughput_ratio"] = np.where(
+        apprehended > 0, discharged / apprehended, np.nan)
+    df["est_cbp_days"] = np.where(
+        transferred > 0, in_cbp / transferred, np.nan)
     df["est_hhs_days"] = np.where(discharged > 0, in_hhs / discharged, np.nan)
     df["est_total_days"] = df["est_cbp_days"] + df["est_hhs_days"]
-    df["net_hhs_change"] = np.where(discharged > 0, transferred / discharged, np.nan)
+    df["net_hhs_change"] = np.where(
+        discharged > 0, transferred / discharged, np.nan)
 
     df["cbp_stock"] = in_cbp
     df["transfers_to_hhs"] = transferred
@@ -92,15 +86,21 @@ def load_and_prepare(source) -> pd.DataFrame:
 
     prior_total_stock = (in_cbp + in_hhs).shift(1)
     df["backlog_accumulation_rate"] = np.where(
-        prior_total_stock > 0, df["Net_Pipeline_Flow"] / prior_total_stock, np.nan
+        prior_total_stock > 0, df["Net_Pipeline_Flow"] /
+        prior_total_stock, np.nan
     )
 
-    df["Discharge_Rolling_Mean"] = discharged.rolling(window=7, min_periods=1).mean()
-    df["Sudden_Reunification_Drop"] = discharged < (df["Discharge_Rolling_Mean"] * 0.5)
+    df["Discharge_Rolling_Mean"] = discharged.rolling(
+        window=7, min_periods=1).mean()
+    df["Sudden_Reunification_Drop"] = discharged < (
+        df["Discharge_Rolling_Mean"] * 0.5)
 
-    roll_mean = df["discharge_effectiveness"].rolling(window=7, min_periods=1).mean()
-    roll_std = df["discharge_effectiveness"].rolling(window=7, min_periods=1).std(ddof=0).fillna(0)
-    df["outcome_stability_score"] = np.clip(1 - (roll_std / (roll_mean + 1e-6)), 0, 1)
+    roll_mean = df["discharge_effectiveness"].rolling(
+        window=7, min_periods=1).mean()
+    roll_std = df["discharge_effectiveness"].rolling(
+        window=7, min_periods=1).std(ddof=0).fillna(0)
+    df["outcome_stability_score"] = np.clip(
+        1 - (roll_std / (roll_mean + 1e-6)), 0, 1)
 
     df["Day_Name"] = df["Date"].dt.day_name()
     df["Day_Num"] = df["Date"].dt.weekday
@@ -109,32 +109,38 @@ def load_and_prepare(source) -> pd.DataFrame:
     return df
 
 
-uploaded_file = st.file_uploader("Upload HHS UAC CSV", type=["csv"])
-local_file = find_local_csv()
-
-if uploaded_file is not None:
+if DATA_PATH.exists():
+    df = load_and_prepare(DATA_PATH)
+    st.info(f"Loaded dataset from: {DATA_PATH}")
+else:
+    st.error(f"Dataset not found at:\n\n`{DATA_PATH}`")
+    st.caption("Check that the folder and file name are correct, "
+               "or upload the CSV below as a fallback.")
+    uploaded_file = st.file_uploader("Upload HHS UAC CSV", type=["csv"])
+    if uploaded_file is None:
+        st.stop()
     df = load_and_prepare(uploaded_file)
     st.success(f"Loaded uploaded file: {uploaded_file.name}")
-elif local_file is not None:
-    df = load_and_prepare(local_file)
-    st.info(f"Loaded local file: {local_file}")
-else:
-    st.warning(f"Please upload `{FILENAME}` or place it in your project or `Downloads` folder.")
-    st.stop()
 
 # Summary KPIs
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("Avg Daily Apprehensions", f"{df['Children apprehended and placed in CBP custody*'].mean():.1f}")
-c2.metric("Avg Daily Transfers", f"{df['Children transferred out of CBP custody'].mean():.1f}")
-c3.metric("Avg Daily Discharges", f"{df['Children discharged from HHS Care'].mean():.1f}")
-c4.metric("Avg Population in HHS Care", f"{df['Children in HHS Care'].mean():.1f}")
+c1.metric("Avg Daily Apprehensions",
+          f"{df['Children apprehended and placed in CBP custody*'].mean():.1f}")
+c2.metric("Avg Daily Transfers",
+          f"{df['Children transferred out of CBP custody'].mean():.1f}")
+c3.metric("Avg Daily Discharges",
+          f"{df['Children discharged from HHS Care'].mean():.1f}")
+c4.metric("Avg Population in HHS Care",
+          f"{df['Children in HHS Care'].mean():.1f}")
 
 # 1. Active Caseload Trend
 st.subheader("Active Caseload & Average Benchmark")
 avg_caseload = df["Children in HHS Care"].mean()
 fig_case, ax_case = plt.subplots(figsize=(12, 4.5))
-ax_case.plot(df["Date"], df["Children in HHS Care"], label="Children in HHS Care", color="teal", linewidth=1.5)
-ax_case.axhline(avg_caseload, color="red", linestyle="--", label=f"Average ({avg_caseload:,.0f})")
+ax_case.plot(df["Date"], df["Children in HHS Care"],
+             label="Children in HHS Care", color="teal", linewidth=1.5)
+ax_case.axhline(avg_caseload, color="red", linestyle="--",
+                label=f"Average ({avg_caseload:,.0f})")
 ax_case.set_title("UAC Program: Active Caseload Tracking")
 ax_case.set_xlabel("Date")
 ax_case.set_ylabel("Active Children in Care")
@@ -146,23 +152,28 @@ plt.close(fig_case)
 
 # 2. Weekday vs Weekend Chart
 st.subheader("Care Transition Patterns: Weekdays vs. Weekends")
-week_order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+week_order = ["Monday", "Tuesday", "Wednesday",
+              "Thursday", "Friday", "Saturday", "Sunday"]
 pattern_df = (
     df.groupby(["Day_Num", "Day_Name"], as_index=False)
     .size()
     .rename(columns={"size": "Transition_Count"})
 )
-pattern_df["Day_Name"] = pd.Categorical(pattern_df["Day_Name"], categories=week_order, ordered=True)
+pattern_df["Day_Name"] = pd.Categorical(
+    pattern_df["Day_Name"], categories=week_order, ordered=True)
 pattern_df = pattern_df.sort_values("Day_Name")
-pattern_df["Day_Type"] = np.where(pattern_df["Day_Num"] >= 5, "Weekend (Sat-Sun)", "Weekday (Mon-Fri)")
+pattern_df["Day_Type"] = np.where(
+    pattern_df["Day_Num"] >= 5, "Weekend (Sat-Sun)", "Weekday (Mon-Fri)")
 
 fig_wk = px.bar(
     pattern_df,
     x="Day_Name",
     y="Transition_Count",
     color="Day_Type",
-    color_discrete_map={"Weekday (Mon-Fri)": "#1f77b4", "Weekend (Sat-Sun)": "#ff7f0e"},
-    labels={"Day_Name": "Day of Week", "Transition_Count": "Total Transitions", "Day_Type": "Schedule"},
+    color_discrete_map={
+        "Weekday (Mon-Fri)": "#1f77b4", "Weekend (Sat-Sun)": "#ff7f0e"},
+    labels={"Day_Name": "Day of Week",
+            "Transition_Count": "Total Transitions", "Day_Type": "Schedule"},
     text_auto=True,
     title="Care Transition Patterns: Weekdays and Weekends",
     template="plotly_white",
@@ -184,7 +195,8 @@ mom_trends.plot(kind="bar", ax=ax_mom, width=0.8)
 ax_mom.set_title("UAC Program: Month-over-Month Pipeline Averages")
 ax_mom.set_xlabel("Month")
 ax_mom.set_ylabel("Average Daily Count")
-ax_mom.legend(["Apprehensions (CBP)", "Transfers to HHS", "Discharges (Sponsors)"])
+ax_mom.legend(["Apprehensions (CBP)", "Transfers to HHS",
+              "Discharges (Sponsors)"])
 ax_mom.grid(axis="y", linestyle="--", alpha=0.5)
 plt.xticks(rotation=45, ha="right")
 fig_mom.tight_layout()
@@ -195,8 +207,10 @@ plt.close(fig_mom)
 st.subheader("Discharge Performance & Sudden Drops")
 sudden_drops = df[df["Sudden_Reunification_Drop"]]
 fig_disc, ax_disc = plt.subplots(figsize=(12, 4.5))
-ax_disc.plot(df["Date"], df["Children discharged from HHS Care"], label="Daily Discharges", color="cornflowerblue", alpha=0.7)
-ax_disc.plot(df["Date"], df["Discharge_Rolling_Mean"], label="7-Day Rolling Mean", color="darkblue", linewidth=2)
+ax_disc.plot(df["Date"], df["Children discharged from HHS Care"],
+             label="Daily Discharges", color="cornflowerblue", alpha=0.7)
+ax_disc.plot(df["Date"], df["Discharge_Rolling_Mean"],
+             label="7-Day Rolling Mean", color="darkblue", linewidth=2)
 if not sudden_drops.empty:
     ax_disc.scatter(
         sudden_drops["Date"],
