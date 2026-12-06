@@ -18,7 +18,7 @@ st.set_page_config(page_title="HHS UAC Analytics", layout="wide")
 st.title("HHS Unaccompanied Alien Children (UAC) Analytics")
 
 # Dataset location: C:\\Users\\<your-user>\\Documents\\HHS_UAC_PROJECT_NEW\\data_set
-DATA_DIR = Path.home() / "Documents" / "HHS_UAC_PROJECT_NEW" / "data_set"
+DATA_DIR = Path.home() / "Documents" / "GitHub"/"HHS_UAC_PROJECT_NEW"/"data_set"
 FILENAME = "HHS_Unaccompanied_Alien_Children_Program.csv"
 DATA_PATH = DATA_DIR / FILENAME
 
